@@ -12,6 +12,7 @@ pub enum AppError {
     NotFound(String),
     Database(rusqlite::Error),
     BadRequest(String),
+    InvalidHandoffJson(StatusCode),
     PayloadTooLarge(String),
     Conflict(String),
     Unavailable(String),
@@ -25,6 +26,9 @@ impl std::fmt::Display for AppError {
             AppError::NotFound(msg) => write!(f, "not found: {msg}"),
             AppError::Database(e) => write!(f, "database error: {e}"),
             AppError::BadRequest(msg) => write!(f, "bad request: {msg}"),
+            AppError::InvalidHandoffJson(_) => {
+                write!(f, "send a valid JSON browser handoff request")
+            }
             AppError::PayloadTooLarge(msg) => write!(f, "payload too large: {msg}"),
             AppError::Conflict(msg) => write!(f, "conflict: {msg}"),
             AppError::Unavailable(msg) => write!(f, "service unavailable: {msg}"),
@@ -62,6 +66,7 @@ impl IntoResponse for AppError {
         let (status, message) = match &self {
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            AppError::InvalidHandoffJson(status) => (*status, self.to_string()),
             AppError::PayloadTooLarge(msg) => (StatusCode::PAYLOAD_TOO_LARGE, msg.clone()),
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::Unavailable(msg) => (StatusCode::SERVICE_UNAVAILABLE, msg.clone()),

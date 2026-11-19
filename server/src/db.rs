@@ -21,6 +21,7 @@ pub struct DownloadArtifact {
     pub kind: DownloadArtifactKind,
 }
 
+mod browser;
 mod events;
 
 const SCHEMA: &str = include_str!("../schema.sql");
@@ -34,7 +35,8 @@ impl Database {
         let conn = Connection::open(path)?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA secure_delete = ON;",
         )?;
         conn.execute_batch(SCHEMA)?;
         run_migrations(&conn)?;

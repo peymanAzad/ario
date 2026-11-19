@@ -114,3 +114,38 @@ CREATE TABLE IF NOT EXISTS queue_event_attempts (
 );
 CREATE INDEX IF NOT EXISTS idx_queue_event_attempts_queue
     ON queue_event_attempts(queue_id, id);
+
+-- Receipt IDs and fingerprints survive rejection or download deletion so a lost
+-- response can never create a second download. Only staged rows carry payloads.
+CREATE TABLE IF NOT EXISTS browser_handoffs (
+    id           TEXT PRIMARY KEY NOT NULL,
+    request_hash BLOB NOT NULL,
+    queue_id     INTEGER NOT NULL,
+    state        TEXT NOT NULL CHECK(state IN ('staged', 'committed', 'aborted')),
+    payload      TEXT,
+    download_id  INTEGER,
+    CHECK (
+        (state = 'staged' AND payload IS NOT NULL AND download_id IS NULL) OR
+        (state = 'committed' AND payload IS NULL AND download_id IS NOT NULL) OR
+        (state = 'aborted' AND payload IS NULL AND download_id IS NULL)
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_staged_browser_handoffs_queue
+    ON browser_handoffs(queue_id) WHERE state = 'staged';
+
+CREATE TRIGGER IF NOT EXISTS abort_handoffs_on_queue_delete
+AFTER DELETE ON queues
+BEGIN
+    UPDATE browser_handoffs SET state = 'aborted', payload = NULL
+    WHERE queue_id = OLD.id AND state = 'staged';
+END;
+
+-- Transfer metadata is private to the daemon and removed with its download.
+CREATE TABLE IF NOT EXISTS browser_download_options (
+    download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE,
+    filename    TEXT,
+    session     TEXT,
+    relay_token TEXT,
+    CHECK ((session IS NULL) = (relay_token IS NULL))
+);

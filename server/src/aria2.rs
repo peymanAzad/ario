@@ -43,6 +43,11 @@ pub enum Aria2AddMode {
     Restart,
 }
 
+pub struct BrowserUriOptions<'a> {
+    pub filename: Option<&'a str>,
+    pub relay: Option<(&'a str, &'a str)>,
+}
+
 pub struct Aria2Client {
     http: reqwest::Client,
     rpc_url: String,
@@ -102,8 +107,20 @@ impl Aria2Client {
         finetune: &FineTune,
         destination_path: &str,
         mode: Aria2AddMode,
+        browser: Option<BrowserUriOptions<'_>>,
     ) -> Result<String, Aria2Error> {
-        let options = uri_options(url, finetune, destination_path, mode);
+        let mut options = uri_options(url, finetune, destination_path, mode);
+        if let Some(browser) = browser {
+            options["follow-torrent"] = json!("false");
+            options["follow-metalink"] = json!("false");
+            if let Some(filename) = browser.filename {
+                options["out"] = json!(filename);
+            }
+            if let Some((header, host)) = browser.relay {
+                options["header"] = json!([header]);
+                options["no-proxy"] = json!(host);
+            }
+        }
         let result = self
             .call("aria2.addUri", vec![json!([url]), options])
             .await?;

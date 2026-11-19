@@ -8,10 +8,12 @@ use axum::Router;
 use common::cli::Command;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
 
 mod aria2;
 mod aria2_process;
+mod browser_access;
+mod browser_handoff;
+mod browser_transfer;
 mod config;
 mod db;
 mod error;
@@ -44,12 +46,16 @@ async fn main() -> anyhow::Result<()> {
     };
     let server_config = config::load_or_create()?;
 
-    let db_path = config::config_dir()?.join("ario.db");
+    let data_dir = config::config_dir()?;
+    protect_data_directory(&data_dir)?;
+    let db_path = data_dir.join("ario.db");
     let database = Database::open(db_path.to_str().unwrap())?;
 
     let download_dir = config::expand_tilde(&server_config.aria2.download_dir)?;
     std::fs::create_dir_all(&download_dir)?;
-    let data_dir = config::config_dir()?;
+    let listen_addr = SocketAddr::new(launch.host, launch.port);
+    let listener = tokio::net::TcpListener::bind(listen_addr).await?;
+    let listen_addr = listener.local_addr()?;
 
     let mut aria2_config = Aria2ProcessConfig::new_with_random_secret(data_dir, download_dir);
     aria2_config.binary_path = server_config.aria2.binary_path.clone();
@@ -57,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
     aria2_config.configure_proxy(&server_config.settings.proxy)?;
     let proxy_endpoint = aria2_config.proxy_endpoint();
     let proxy_url = aria2_config.proxy_url().cloned();
+    let browser_transfer = browser_transfer::BrowserTransfer::new(listen_addr, proxy_url.as_ref())?;
 
     let aria2_client = Aria2Client::new(
         aria2_config.rpc_url(),
@@ -76,14 +83,13 @@ async fn main() -> anyhow::Result<()> {
 
     let mut state = AppState::new(database, aria2_client, server_config, launch.tui_managed)
         .with_aria2_global_options(aria2_global_options);
+    state.browser_transfer = Some(browser_transfer);
     state.proxy_reachable = proxy_endpoint.map(proxy_probe::start_reachability);
     state.proxy_data = proxy_url.as_ref().map(proxy_probe::start_data);
     tokio::spawn(poller::run(state.clone()));
 
     let app = router(state.clone());
 
-    let listen_addr = SocketAddr::new(launch.host, launch.port);
-    let listener = tokio::net::TcpListener::bind(listen_addr).await?;
     println!("ario is running on http://{listen_addr}");
 
     let shutdown_state = state.clone();
@@ -107,17 +113,27 @@ async fn main() -> anyhow::Result<()> {
 }
 
 pub(crate) fn router(state: AppState) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
-
     Router::new()
         .merge(routes::downloads::router())
         .merge(routes::queues::router())
         .merge(routes::misc::router())
-        .layer(cors)
+        .merge(routes::browser_handoffs::router())
+        .merge(browser_transfer::router())
+        .layer(browser_access::cors())
+        .layer(axum::middleware::from_fn(
+            browser_access::require_local_client,
+        ))
         .with_state(state)
+}
+
+fn protect_data_directory(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let _ = path;
+    Ok(())
 }
 
 #[cfg(test)]

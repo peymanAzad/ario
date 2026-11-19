@@ -53,25 +53,31 @@ pub fn next_stop<T: TimeZone>(
     }
 }
 
+pub fn requested_stop(
+    queue: &Queue,
+    now: DateTime<Utc>,
+) -> Result<Option<DateTime<Utc>>, crate::error::AppError> {
+    if !queue.scheduler.enabled {
+        return Ok(None);
+    }
+    next_stop(&queue.scheduler.recurrence, now, &Local)
+        .map(Some)
+        .ok_or_else(|| {
+            let message = match &queue.scheduler.recurrence {
+                Recurrence::Once { end, .. } if *end <= now =>
+                    "This queue’s schedule has ended. Disable the scheduler or update its end time before starting.",
+                _ => "This queue has no upcoming scheduled stop. Update its schedule or disable the scheduler before starting.",
+            };
+            crate::error::AppError::BadRequest(message.into())
+        })
+}
+
 pub async fn prepare_start(
     state: &AppState,
     queue: &Queue,
     now: DateTime<Utc>,
 ) -> Result<(), crate::error::AppError> {
-    let stop = if queue.scheduler.enabled {
-        Some(
-            next_stop(&queue.scheduler.recurrence, now, &Local).ok_or_else(|| {
-                let message = match &queue.scheduler.recurrence {
-                    Recurrence::Once { end, .. } if *end <= now =>
-                        "This queue’s schedule has ended. Disable the scheduler or update its end time before starting.",
-                    _ => "This queue has no upcoming scheduled stop. Update its schedule or disable the scheduler before starting.",
-                };
-                crate::error::AppError::BadRequest(message.into())
-            })?,
-        )
-    } else {
-        None
-    };
+    let stop = requested_stop(queue, now)?;
     if queue.scheduler.enabled && queue.scheduled_stop_at.is_some_and(|end| now >= end) {
         state
             .db

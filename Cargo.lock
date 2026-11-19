@@ -80,7 +80,9 @@ dependencies = [
  "chrono",
  "crossterm",
  "directories",
+ "futures-util",
  "http-body-util",
+ "iana-time-zone",
  "libc",
  "rand 0.10.2",
  "ratatui",
@@ -89,12 +91,15 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
  "tokio",
  "toml",
  "tower",
  "tower-http 0.7.0",
  "unicode-segmentation",
  "unicode-width",
+ "uuid",
 ]
 
 [[package]]

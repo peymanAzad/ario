@@ -119,7 +119,11 @@ pub(crate) async fn poll_once(state: &AppState) {
                     &status.status,
                     completed_length,
                     download_speed,
-                    status.error_message.as_deref(),
+                    if status.status == "error" && state.db.has_browser_session(download.id).unwrap_or(true) {
+                        Some("The browser download failed. The session may have expired or the server may have redirected the request.")
+                    } else {
+                        status.error_message.as_deref()
+                    },
                 )
                 .await;
             }

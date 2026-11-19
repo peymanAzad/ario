@@ -52,6 +52,8 @@ catppuccin = "2"
 chrono = { version = "0.4", features = ["serde"] }
 crossterm = "0.29"
 directories = "6.0"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+iana-time-zone = "0.1"
 rand = "0.10"
 ratatui = "0.30"
 regex = "1.13.1"
@@ -59,11 +61,14 @@ reqwest = { version = "0.13", features = ["blocking", "json", "multipart", "quer
 rusqlite = { version = "0.40", features = ["bundled", "chrono"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
 tokio = { version = "1", features = ["macros", "net", "process", "rt", "signal", "sync", "time"] }
 toml = "1.1"
 tower-http = { version = "0.7", features = ["cors"] }
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.2"
+uuid = "1"
 
 [dev-dependencies]
 http-body-util = "0.1"

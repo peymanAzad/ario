@@ -1,4 +1,4 @@
-use crate::aria2::Aria2AddMode;
+use crate::aria2::{Aria2AddMode, BrowserUriOptions};
 use crate::db::{DownloadArtifact, DownloadArtifactKind};
 use crate::error::AppError;
 use crate::routing::{candidate_from_http_url, candidates_from_torrent, route_for_candidates};
@@ -84,7 +84,7 @@ async fn merge_live(state: &AppState, download: Download) -> DownloadLiveStatus 
     }
 }
 
-fn resolve_finetune(settings: &QueueSettings, overrides: Option<FineTune>) -> FineTune {
+pub(super) fn resolve_finetune(settings: &QueueSettings, overrides: Option<FineTune>) -> FineTune {
     let mut finetune = settings.default_finetune.clone();
     finetune.max_retries = Some(settings.max_retries);
     finetune.retry_wait_seconds = Some(settings.retry_wait_seconds);
@@ -628,15 +628,51 @@ pub(crate) async fn start_in_aria2(
                 )
                 .await?)
         }
-        SourceType::Http | SourceType::Magnet => Ok(state
-            .aria2
-            .add_uri(
-                &download.url,
-                &download.finetune,
-                &download.destination_path,
-                mode,
-            )
-            .await?),
+        SourceType::Http | SourceType::Magnet => {
+            let options = if download.source_type == SourceType::Http {
+                state.db.get_browser_download_options(download.id)?
+            } else {
+                None
+            };
+            let private = options
+                .as_ref()
+                .and_then(|options| options.relay_token.as_deref());
+            let relay = match private {
+                Some(token) => {
+                    let relay = state.browser_transfer.as_ref().ok_or_else(|| {
+                        AppError::Unavailable("HTTP session handoff is unavailable".into())
+                    })?;
+                    Some((
+                        relay.url(download.id),
+                        relay.aria2_header(token),
+                        relay.loopback_host(),
+                    ))
+                }
+                None => None,
+            };
+            let browser = options.as_ref().map(|options| BrowserUriOptions {
+                filename: options.filename.as_deref(),
+                relay: relay
+                    .as_ref()
+                    .map(|(_, header, host)| (header.as_str(), *host)),
+            });
+            let result = state
+                .aria2
+                .add_uri(
+                    relay.as_ref().map_or(&download.url, |(url, _, _)| url),
+                    &download.finetune,
+                    &download.destination_path,
+                    mode,
+                    browser,
+                )
+                .await;
+            if private.is_some() {
+                result
+                    .map_err(|_| AppError::Internal("could not start the browser download".into()))
+            } else {
+                Ok(result?)
+            }
+        }
     }
 }
 
