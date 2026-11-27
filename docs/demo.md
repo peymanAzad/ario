@@ -65,10 +65,10 @@ This runs [`demo/ario.tape`](../demo/ario.tape) through
 [VHS](https://github.com/charmbracelet/vhs) at **15 FPS**, with your current Ario
 theme and icons and the installed JetBrainsMono Nerd Font Mono. The recorder
 enables true color only in its child process, clearing inherited `NO_COLOR`.
-It shows selection highlights in all three panes, pauses/resumes a movie,
-creates a queue with weekend scheduling, opens the overnight scheduler,
-and imports the reserved trailer from a private clipboard. Queue creation
-and clipboard import show both tabs, with 4–5 second pauses to read the options.
+The take opens on the dashboard for about a second, then shows the clipboard
+importer's URLs and Fine Tuning tabs and starts the reserved trailer download.
+It creates a weekend queue, shows the overnight queue's Scheduler and Events
+tabs, and returns to the active download. Each modal view gets about two seconds.
 The demo snapshot is restored after recording so the next take starts with
 the same 50 items.
 Close any open demo UI before running it.
@@ -89,7 +89,7 @@ The recording uses a separate headless browser profile and a private X display.
 Clipboard operations happen on that display, leaving your desktop clipboard
 alone. The wrapper generates a flat tape with your appearance settings in the
 recordings folder, so run the wrapper instead of invoking the tape directly.
-The wrapper encodes the final GIF at 15 FPS with FFmpeg and checks its file signature.
+The wrapper encodes the final GIF at 12 FPS with FFmpeg and checks its file signature.
 
 ## Record a take manually
 

@@ -14,6 +14,7 @@ from demo import DEFAULT_ROOT, REPO, Demo, DemoError, load_manifest
 
 
 TOOLS = REPO / ".demo" / "vhs-tools"
+GIF_FPS = 12
 
 
 def executable(name, cached=None):
@@ -39,21 +40,22 @@ def recording_environment(display, binaries):
 
 
 def finalize_recording(ffmpeg, output):
-    # VHS's window-bar image stream can make FFmpeg emit 25 FPS even when
-    # capture is configured for 15. Normalize the exported GIF explicitly.
+    # Keep the capture resolution for legible terminal text and reduce the
+    # frame rate for the README asset.
     mp4 = output / ".capture.mp4"
     palette = output / ".palette.png"
+    sampling = f"fps={GIF_FPS}"
     # Separate palette generation avoids buffering the entire long recording
     # in memory while the palette filter waits for the final frame.
     subprocess.run([
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(mp4),
-        "-vf", "fps=15,palettegen=stats_mode=diff", "-frames:v", "1",
+        "-vf", f"{sampling},palettegen=stats_mode=diff", "-frames:v", "1",
         "-update", "1", str(palette),
     ], check=True, timeout=180)
     subprocess.run([
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(mp4),
         "-i", str(palette), "-filter_complex",
-        "[0:v]fps=15[v];[v][1:v]paletteuse=dither=none",
+        f"[0:v]{sampling}[v];[v][1:v]paletteuse=dither=none",
         "-loop", "0", str(output / "ario-readme.gif"),
     ], check=True, timeout=180)
     with (output / "ario-readme.gif").open("rb") as gif:
@@ -61,7 +63,7 @@ def finalize_recording(ffmpeg, output):
             raise DemoError("Recording output is not a GIF")
     # VHS screenshots taken after Hide/Show can reference an earlier frame.
     # Derive the opening and final stills directly from the exported video.
-    for seek, filename in ((["-ss", "1"], "main.png"), (["-sseof", "-2"], "download.png")):
+    for seek, filename in ((["-ss", "0.35"], "main.png"), (["-sseof", "-1"], "download.png")):
         subprocess.run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *seek,
             "-i", str(mp4), "-frames:v", "1", str(output / filename),
@@ -129,7 +131,7 @@ def main():
         if not display.isdecimal():
             raise DemoError(f"Private display failed; see {output / 'xvfb.log'}")
         env = recording_environment(display, binaries)
-        print(f"Recording on private display :{display}, theme {theme_name}, 15 FPS.", flush=True)
+        print(f"Recording on private display :{display}, theme {theme_name}, GIF at {GIF_FPS} FPS.", flush=True)
         with demo.lock():
             demo.launch()
             ids = json.loads((demo.root / "ids.json").read_text())
