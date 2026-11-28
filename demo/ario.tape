@@ -21,12 +21,13 @@ Hide
 Copy "https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4"
 Type@1ms "python3 scripts/demo.py ui"
 Enter
+Wait+Screen /proxy:up/
 Wait+Screen /Main Queue/
 Type "1"
 Down
 Sleep 500ms
 Type "3"
-Sleep 500ms
+Down@45ms 24
 
 Show
 Sleep 850ms
@@ -37,14 +38,18 @@ Wait+Screen /Import from Clipboard/
 Sleep 2s
 Screenshot .demo/ario-readme/recordings/clipboard.png
 Tab
-Sleep 1800ms
+Sleep 300ms
+Right@130ms 2
+Down
+Right@130ms 2
+Sleep 1450ms
 Screenshot .demo/ario-readme/recordings/import-options.png
 Tab
 Type "s"
 Hide
 Wait+Screen /sintel_trailer-720p\.mp4[^\n]*[0-9]+\.[0-9]+%[^\n]*[0-9]+\.[0-9]+ (KB|MB)\/s/
 Type "3"
-Down@20ms 20
+Down@45ms 24
 Show
 Sleep 2200ms
 
@@ -52,7 +57,7 @@ Sleep 2200ms
 Type "1n"
 Wait+Screen /Create Queue/
 Enter
-Type@35ms "weekend projects"
+Type@75ms "weekend projects"
 Enter
 Down
 Right
@@ -67,11 +72,21 @@ Right
 Space
 Sleep 1800ms
 Screenshot .demo/ario-readme/recordings/create-schedule.png
+Tab
+Enter
+Type@70ms "echo Downloads complete"
+Enter
+Down
+Enter
+Type@75ms "echo Queue stopped"
+Enter
+Sleep 1800ms
+Screenshot .demo/ario-readme/recordings/create-events.png
 Hide
 Type "s"
 Wait+Screen /(^|\n)[^\n]{0,8}weekend projects/
 
-# Show the overnight routine and queue event options.
+# Show the existing overnight schedule.
 Down@140ms 2
 Enter
 Wait+Screen /Edit Queue: overnight/
@@ -79,8 +94,6 @@ Tab
 Show
 Sleep 1800ms
 Screenshot .demo/ario-readme/recordings/schedule.png
-Tab
-Sleep 1800ms
 Hide
 Escape
 Up@140ms 2

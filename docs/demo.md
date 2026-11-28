@@ -65,10 +65,14 @@ This runs [`demo/ario.tape`](../demo/ario.tape) through
 [VHS](https://github.com/charmbracelet/vhs) at **15 FPS**, with your current Ario
 theme and icons and the installed JetBrainsMono Nerd Font Mono. The recorder
 enables true color only in its child process, clearing inherited `NO_COLOR`.
-The take opens on the dashboard for about a second, then shows the clipboard
-importer's URLs and Fine Tuning tabs and starts the reserved trailer download.
-It creates a weekend queue, shows the overnight queue's Scheduler and Events
-tabs, and returns to the active download. Each modal view gets about two seconds.
+The take opens on the dashboard for about a second, then raises both connection
+limits in the clipboard importer's Fine Tuning tab and starts the reserved
+trailer download. It creates a weekend queue, sets example commands for success
+and automatic stop, shows the overnight schedule, and returns to the transfer.
+The recorder runs a loopback HTTP proxy for the demo downloads and Ario's health
+check, so the dashboard shows `proxy:up` during the take. The proxy also serves
+`demo-speed-sample.bin`, a synthetic local payload capped at 4 MiB/s. Ario measures
+the transfer normally, so the dashboard's demo speed is reproducible on slow links.
 The demo snapshot is restored after recording so the next take starts with
 the same 50 items.
 Close any open demo UI before running it.

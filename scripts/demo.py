@@ -441,8 +441,19 @@ class Demo:
         for live in self.api("GET", "/downloads"):
             download = live["download"]
             if download["status"] == "Active":
-                self.api("POST", f"/downloads/{download['id']}/pause")
-                self.wait_download(download["id"], lambda d: d["download"]["status"] != "Active", timeout=15)
+                download_id = download["id"]
+                try:
+                    self.api("POST", f"/downloads/{download_id}/pause")
+                except DemoError as pause_error:
+                    # A transfer can finish before aria2 processes the pause.
+                    try:
+                        self.wait_download(download_id, lambda d: d["download"]["status"] == "Completed",
+                                           timeout=3)
+                    except DemoError as wait_error:
+                        raise pause_error from wait_error
+                else:
+                    self.wait_download(download_id, lambda d: d["download"]["status"] != "Active",
+                                       timeout=15)
 
     def stop(self):
         failure = None

@@ -2,19 +2,86 @@
 """Render the prepared Ario demo through VHS, then restore its starting snapshot."""
 
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
+from threading import Thread
+import tomllib
+from urllib.parse import urlsplit
 
 from demo import DEFAULT_ROOT, REPO, Demo, DemoError, load_manifest
 
 
 TOOLS = REPO / ".demo" / "vhs-tools"
 GIF_FPS = 12
+SPEED_SAMPLE_URL = "http://demo.invalid/demo-speed-sample.bin"
+SPEED_SAMPLE_SIZE = 192 * 1024 * 1024
+
+
+class DemoProxyHandler(BaseHTTPRequestHandler):
+    """Serve the local speed sample and tunnel TLS to the demo's public hosts."""
+
+    timeout = 30
+
+    def do_GET(self):
+        if self.path != SPEED_SAMPLE_URL:
+            self.send_error(403)
+            return
+        self.send_response_only(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(SPEED_SAMPLE_SIZE))
+        self.end_headers()
+        block = bytes(64 * 1024)
+        try:
+            for _ in range(SPEED_SAMPLE_SIZE // len(block)):
+                self.wfile.write(block)
+        except OSError:
+            return
+
+    def do_CONNECT(self):
+        host, _, port = self.path.rpartition(":")
+        if port != "443" or host not in self.server.allowed_hosts:
+            self.send_error(403)
+            return
+        try:
+            upstream = socket.create_connection((host, 443), timeout=5)
+        except OSError:
+            self.send_error(502)
+            return
+        with upstream:
+            self.send_response_only(200, "Connection established")
+            self.end_headers()
+            peers = {self.connection: upstream, upstream: self.connection}
+            try:
+                while ready := select.select(peers, [], [], self.timeout)[0]:
+                    for source in ready:
+                        data = source.recv(64 * 1024)
+                        if not data:
+                            return
+                        peers[source].sendall(data)
+            except OSError:
+                return
+
+    def log_message(self, format, *args):
+        pass
+
+
+def enable_demo_proxy(config_path, port):
+    config = config_path.read_text()
+    proxy_section = f'[settings.proxy]\nenabled = true\nhost = "127.0.0.1"\nport = {port}\n\n'
+    config, replaced = re.subn(
+        r"(?ms)^\[settings\.proxy\][ \t]*\n.*?(?=^\[|\Z)", lambda _: proxy_section, config, count=1,
+    )
+    if not replaced:
+        config = f"{config.rstrip()}\n\n{proxy_section}"
+    config_path.write_text(config)
 
 
 def executable(name, cached=None):
@@ -95,7 +162,6 @@ def main():
             raise DemoError("Prepare the demo with python3 scripts/demo.py prepare first")
         demo.reset()
         appearance = (demo.config / "tui.toml").read_text()
-    import tomllib
     theme_name = tomllib.loads(appearance).get("theme", "default")
     terminal_theme = {
         "catppuccin-frappe": "Catppuccin Frappe", "catppuccin-frappé": "Catppuccin Frappe",
@@ -113,6 +179,22 @@ def main():
         f"Set Theme {json.dumps(terminal_theme)}" if line.startswith("Set Theme ") else line
         for line in template) + "\n")
 
+    active = [item for item in demo.manifest["downloads"] if item["demo_state"] == "Active"]
+    targets = {urlsplit(item["url"]).hostname for item in [*active, demo.manifest["clipboard"]]}
+    # Ario's proxy health check fetches Cloudflare's trace endpoint.
+    with ThreadingHTTPServer(("127.0.0.1", 0), DemoProxyHandler) as proxy:
+        proxy.allowed_hosts = targets | {"www.cloudflare.com"}
+        worker = Thread(target=proxy.serve_forever, daemon=True)
+        worker.start()
+        try:
+            record(demo, binaries, tape, theme_name, active, proxy.server_port)
+        finally:
+            proxy.shutdown()
+            worker.join()
+
+
+def record(demo, binaries, tape, theme_name, active, proxy_port):
+    output = tape.parent
     # Xvfb owns its own X selection. Neither Copy in the tape nor arboard in
     # Ario touches the user's actual Wayland/X11 clipboard.
     read_fd, write_fd = os.pipe()
@@ -133,32 +215,47 @@ def main():
         env = recording_environment(display, binaries)
         print(f"Recording on private display :{display}, theme {theme_name}, GIF at {GIF_FPS} FPS.", flush=True)
         with demo.lock():
-            demo.launch()
+            enable_demo_proxy(demo.config / "server.toml", proxy_port)
+            demo.launch(rate="4M")
             ids = json.loads((demo.root / "ids.json").read_text())
-            for item in demo.manifest["downloads"]:
-                if item["demo_state"] == "Active":
-                    download_id = ids[item["id"]]
-                    demo.api("POST", f"/downloads/{download_id}/resume")
-                    demo.wait_download(download_id, lambda row: row["download_speed"] > 0, timeout=60)
+            download_id = ids[active[0]["id"]]
+            demo.api("POST", f"/downloads/{download_id}/resume")
+            demo.wait_download(download_id, lambda row: row["download_speed"] > 0, timeout=60)
+            # Keep the third Main Queue slot free for the clipboard import.
+            sample = demo.api("POST", "/downloads", {
+                "inputs": [{"Url": SPEED_SAMPLE_URL}], "queue_id": 1, "start_immediately": True,
+            })[0]["download"]
+            demo.wait_download(sample["id"], lambda row: row["download_speed"] >= 2 * 1024 * 1024,
+                               timeout=30)
         subprocess.run([binaries["vhs"], str(tape)], cwd=REPO, env=env, check=True, timeout=480)
         for filename in (".capture.mp4",):
             if not (output / filename).is_file() or not (output / filename).stat().st_size:
                 raise DemoError(f"VHS did not create {filename}; inspect demo/ario.tape outputs")
-        finalize_recording(binaries["ffmpeg"], output)
         # The recording must perform a real import, not merely show its dialog.
         with demo.lock():
             rows = demo.api("GET", "/downloads")
             imported = [row for row in rows if row["download"]["url"] == demo.manifest["clipboard"]["url"]]
-            if len(rows) != 51 or len(imported) != 1:
+            if len(rows) != 52 or len(imported) != 1:
                 raise DemoError("The tape did not import its reserved URL; inspect the clipboard screenshot")
             if isinstance(imported[0]["download"]["status"], dict):
                 raise DemoError(f"Clipboard transfer failed: {imported[0]['download']['status']}")
             if imported[0]["completed_length"] <= 0:
                 raise DemoError("Clipboard item was imported but did not download any bytes")
+            finetune = imported[0]["download"]["finetune"]
+            if finetune["connections_per_download"] != 2 or finetune["max_connections_per_server"] != 2:
+                raise DemoError("The tape did not save both clipboard connection overrides")
             queues = demo.api("GET", "/queues")
-            if not any(queue["name"] == "weekend projects" for queue in queues):
+            weekend = next((queue for queue in queues if queue["name"] == "weekend projects"), None)
+            if weekend is None:
                 raise DemoError("The tape did not save the demonstrated queue")
-        print(f"GIF: {output / 'ario-readme.gif'}", flush=True)
+            settings = weekend["settings"]
+            if (settings["on_success_command"] != "echo Downloads complete" or
+                    settings["on_stop_command"] != "echo Queue stopped"):
+                raise DemoError("The tape did not save both queue event commands")
+            health = demo.api("GET", "/health")
+            # The demo transfers verify data flow independently of Cloudflare's probe.
+            if not health.get("proxy_reachable"):
+                raise DemoError("Ario did not report the recording proxy as reachable")
     finally:
         os.close(read_fd)
         if write_fd is not None:
@@ -172,6 +269,8 @@ def main():
                 xvfb.wait()
         with demo.lock():
             demo.reset()
+    finalize_recording(binaries["ffmpeg"], output)
+    print(f"GIF: {output / 'ario-readme.gif'}", flush=True)
 
 
 if __name__ == "__main__":
