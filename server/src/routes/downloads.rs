@@ -35,6 +35,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/downloads/completed", delete(delete_completed_downloads))
         .route("/downloads/{id}", get(get_download).delete(delete_download))
+        .route("/downloads/{id}/open-folder", post(open_download_folder))
         .route(
             "/downloads/{id}/finetune",
             axum::routing::put(update_finetune),
@@ -116,6 +117,30 @@ async fn get_download(
         .get_download(id)?
         .ok_or_else(|| AppError::NotFound(format!("download {id}")))?;
     Ok(Json(merge_live(&state, download).await))
+}
+
+async fn open_download_folder(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<axum::http::StatusCode, AppError> {
+    let download = state
+        .db
+        .get_download(id)?
+        .ok_or_else(|| AppError::NotFound(format!("download {id}")))?;
+    if download.status != DownloadStatus::Completed {
+        return Err(AppError::Conflict(
+            "Only completed downloads can open their containing folder.".into(),
+        ));
+    }
+    let payloads = state
+        .db
+        .list_download_artifacts(id)?
+        .into_iter()
+        .filter(|artifact| artifact.kind == DownloadArtifactKind::Payload)
+        .map(|artifact| PathBuf::from(artifact.path))
+        .collect();
+    crate::desktop::open_folder(download.destination_path, download.filename, payloads).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 async fn add_downloads(

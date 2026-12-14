@@ -35,6 +35,58 @@ async fn download_successful_lifecycle_reports_metadata_progress_and_artifacts()
 }
 
 #[tokio::test]
+async fn open_download_folder_checks_status_destination_and_request_origin() {
+    use reqwest::{Method, StatusCode};
+
+    let f = Fixture::new().await;
+    let item = f.add(1, 1, false).await.remove(0);
+    let id = item.download.id;
+    let route = format!("/downloads/{id}/open-folder");
+    assert_eq!(
+        f.response(Method::POST, "/downloads/999/open-folder", None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let pending = f.response(Method::POST, &route, None).await;
+    assert_eq!(pending.status(), StatusCode::CONFLICT);
+    assert!(
+        pending
+            .text()
+            .await
+            .unwrap()
+            .contains("completed downloads")
+    );
+
+    f.state
+        .db
+        .update_download_status(id, &DownloadStatus::Completed)
+        .unwrap();
+    let web_request = f
+        .http
+        .post(format!("{}{route}", f.base))
+        .header(reqwest::header::ORIGIN, "https://example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(web_request.status(), StatusCode::FORBIDDEN);
+
+    let folder = f.root.join("downloads");
+    std::fs::remove_dir(&folder).unwrap();
+    std::fs::write(folder, "file at the former destination").unwrap();
+    let unavailable = f.response(Method::POST, &route, None).await;
+    assert_eq!(unavailable.status(), StatusCode::CONFLICT);
+    assert!(
+        unavailable
+            .text()
+            .await
+            .unwrap()
+            .contains("missing or inaccessible")
+    );
+    f.close().await;
+}
+
+#[tokio::test]
 async fn download_deferred_start_pause_resume_keeps_gid_and_progress() {
     let f = Fixture::new().await;
     let item = f.add(1, 1, false).await.remove(0);

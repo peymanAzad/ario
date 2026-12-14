@@ -16,6 +16,7 @@ mod browser_handoff;
 mod browser_transfer;
 mod config;
 mod db;
+mod desktop;
 mod error;
 mod live_status;
 mod poller;
