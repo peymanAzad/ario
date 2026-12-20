@@ -4,7 +4,7 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-pub const OPEN_FOLDER_SUPPORTED: bool =
+pub const DESKTOP_OPEN_SUPPORTED: bool =
     cfg!(any(target_os = "linux", target_os = "macos", windows));
 
 pub async fn open_folder(
@@ -19,6 +19,45 @@ pub async fn open_folder(
     .map_err(|_| AppError::Internal("Could not check the download folder.".into()))??;
 
     open_in_file_manager(folder, file).await
+}
+
+pub async fn open_file(
+    destination: String,
+    filename: Option<String>,
+    payloads: Vec<PathBuf>,
+) -> Result<(), AppError> {
+    let file = tokio::task::spawn_blocking(move || {
+        file_target(Path::new(&destination), filename.as_deref(), &payloads)
+    })
+    .await
+    .map_err(|_| AppError::Internal("Could not check the downloaded file.".into()))??;
+
+    open_in_default_app(file).await
+}
+
+fn file_target(
+    destination: &Path,
+    filename: Option<&str>,
+    payloads: &[PathBuf],
+) -> Result<PathBuf, AppError> {
+    let payloads = if payloads.len() > 1 {
+        let mut matches = payloads
+            .iter()
+            .filter(|path| filename.is_some_and(|name| path.file_name() == Some(OsStr::new(name))));
+        match (matches.next(), matches.next()) {
+            (Some(file), None) => std::slice::from_ref(file),
+            _ => {
+                return Err(AppError::Conflict(
+                    "This download contains multiple files. Open its containing folder to choose a file.".into(),
+                ));
+            }
+        }
+    } else {
+        payloads
+    };
+    folder_target(destination, filename, payloads)?
+        .1
+        .ok_or_else(|| AppError::Conflict("The downloaded file is missing or inaccessible.".into()))
 }
 
 fn folder_target(
@@ -63,6 +102,10 @@ fn file_manager_unavailable() -> AppError {
     AppError::Unavailable("Could not open the download folder in the system file manager.".into())
 }
 
+fn file_open_unavailable() -> AppError {
+    AppError::Unavailable("Could not open the downloaded file in the default application.".into())
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn quiet_command(program: &str) -> tokio::process::Command {
     use std::process::Stdio;
@@ -72,6 +115,79 @@ fn quiet_command(program: &str) -> tokio::process::Command {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     command
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn open_in_default_app(file: PathBuf) -> Result<(), AppError> {
+    use std::time::Duration;
+
+    #[cfg(target_os = "linux")]
+    let mut launcher = quiet_command("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut launcher = quiet_command("/usr/bin/open");
+
+    let mut child = launcher
+        .arg(file)
+        .spawn()
+        .map_err(|_| file_open_unavailable())?;
+
+    match tokio::time::timeout(Duration::from_secs(1), child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Err(_) => Ok(()),
+        _ => Err(file_open_unavailable()),
+    }
+}
+
+#[cfg(windows)]
+async fn open_in_default_app(file: PathBuf) -> Result<(), AppError> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null, ptr::null_mut};
+    use windows_sys::Win32::{
+        System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+        },
+        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let file = file
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<u16>>();
+        // SAFETY: The path is NUL-terminated, remains live during the call, and COM
+        // is balanced on this thread. A null verb selects the default action.
+        unsafe {
+            let com = CoInitializeEx(
+                null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            );
+            if com < 0 {
+                return Err(file_open_unavailable());
+            }
+            let opened = ShellExecuteW(
+                null_mut(),
+                null(),
+                file.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            ) as isize
+                > 32;
+            CoUninitialize();
+            if opened {
+                Ok(())
+            } else {
+                Err(file_open_unavailable())
+            }
+        }
+    })
+    .await
+    .map_err(|_| file_open_unavailable())?
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+async fn open_in_default_app(_file: PathBuf) -> Result<(), AppError> {
+    Err(file_open_unavailable())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -216,7 +332,7 @@ async fn open_in_file_manager(_folder: PathBuf, _file: Option<PathBuf>) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::folder_target;
+    use super::{file_target, folder_target};
     use std::{fs, time::SystemTime};
 
     #[test]
@@ -236,6 +352,23 @@ mod tests {
         for file in [&display, &other, &legacy, &outside] {
             fs::write(file, b"payload").unwrap();
         }
+
+        assert_eq!(
+            file_target(&folder, Some("legacy.txt"), &[]).unwrap(),
+            legacy
+        );
+        assert_eq!(
+            file_target(
+                &folder,
+                Some("It's a song.flac"),
+                &[other.clone(), display.clone()]
+            )
+            .unwrap(),
+            display
+        );
+        assert!(file_target(&folder, None, &[other.clone(), display.clone()]).is_err());
+        assert!(file_target(&folder, Some("../outside.txt"), &[]).is_err());
+        assert!(file_target(&folder, None, std::slice::from_ref(&outside)).is_err());
 
         assert_eq!(
             folder_target(
@@ -259,6 +392,14 @@ mod tests {
             (folder.clone(), None)
         );
         fs::remove_file(&display).unwrap();
+        assert!(
+            file_target(
+                &folder,
+                Some("It's a song.flac"),
+                &[display.clone(), other.clone()]
+            )
+            .is_err()
+        );
         assert_eq!(
             folder_target(
                 &folder,
