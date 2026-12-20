@@ -35,6 +35,7 @@ struct HealthResponse {
     proxy_data: Option<bool>,
     tui_managed: bool,
     open_download_folder: bool,
+    open_download_file: bool,
     download_speed: u64,
     active_downloads: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,7 +72,8 @@ async fn health(
         proxy_reachable,
         proxy_data,
         tui_managed: state.tui_managed,
-        open_download_folder: crate::desktop::OPEN_FOLDER_SUPPORTED,
+        open_download_folder: crate::desktop::DESKTOP_OPEN_SUPPORTED,
+        open_download_file: crate::desktop::DESKTOP_OPEN_SUPPORTED,
         download_speed,
         active_downloads: active_downloads.len() as u64,
         aria2_global_options: state.aria2_global_options.clone(),

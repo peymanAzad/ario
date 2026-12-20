@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route("/downloads/completed", delete(delete_completed_downloads))
         .route("/downloads/{id}", get(get_download).delete(delete_download))
         .route("/downloads/{id}/open-folder", post(open_download_folder))
+        .route("/downloads/{id}/open-file", post(open_download_file))
         .route(
             "/downloads/{id}/finetune",
             axum::routing::put(update_finetune),
@@ -123,14 +124,34 @@ async fn open_download_folder(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<axum::http::StatusCode, AppError> {
+    let (download, payloads) =
+        completed_download_target(&state, id, "open their containing folder")?;
+    crate::desktop::open_folder(download.destination_path, download.filename, payloads).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+async fn open_download_file(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<axum::http::StatusCode, AppError> {
+    let (download, payloads) = completed_download_target(&state, id, "be opened")?;
+    crate::desktop::open_file(download.destination_path, download.filename, payloads).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+fn completed_download_target(
+    state: &AppState,
+    id: i64,
+    action: &str,
+) -> Result<(Download, Vec<PathBuf>), AppError> {
     let download = state
         .db
         .get_download(id)?
         .ok_or_else(|| AppError::NotFound(format!("download {id}")))?;
     if download.status != DownloadStatus::Completed {
-        return Err(AppError::Conflict(
-            "Only completed downloads can open their containing folder.".into(),
-        ));
+        return Err(AppError::Conflict(format!(
+            "Only completed downloads can {action}."
+        )));
     }
     let payloads = state
         .db
@@ -139,8 +160,7 @@ async fn open_download_folder(
         .filter(|artifact| artifact.kind == DownloadArtifactKind::Payload)
         .map(|artifact| PathBuf::from(artifact.path))
         .collect();
-    crate::desktop::open_folder(download.destination_path, download.filename, payloads).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
+    Ok((download, payloads))
 }
 
 async fn add_downloads(

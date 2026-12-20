@@ -87,6 +87,50 @@ async fn open_download_folder_checks_status_destination_and_request_origin() {
 }
 
 #[tokio::test]
+async fn open_download_file_checks_status_file_and_request_origin() {
+    use reqwest::{Method, StatusCode};
+
+    let f = Fixture::new().await;
+    let item = f.add(1, 1, false).await.remove(0);
+    let id = item.download.id;
+    let route = format!("/downloads/{id}/open-file");
+    assert_eq!(
+        f.response(Method::POST, "/downloads/999/open-file", None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        f.response(Method::POST, &route, None).await.status(),
+        StatusCode::CONFLICT
+    );
+    f.state
+        .db
+        .update_download_status(id, &DownloadStatus::Completed)
+        .unwrap();
+
+    let web_request = f
+        .http
+        .post(format!("{}{route}", f.base))
+        .header(reqwest::header::ORIGIN, "https://example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(web_request.status(), StatusCode::FORBIDDEN);
+
+    let missing = f.response(Method::POST, &route, None).await;
+    assert_eq!(missing.status(), StatusCode::CONFLICT);
+    assert!(
+        missing
+            .text()
+            .await
+            .unwrap()
+            .contains("file is missing or inaccessible")
+    );
+    f.close().await;
+}
+
+#[tokio::test]
 async fn download_deferred_start_pause_resume_keeps_gid_and_progress() {
     let f = Fixture::new().await;
     let item = f.add(1, 1, false).await.remove(0);
