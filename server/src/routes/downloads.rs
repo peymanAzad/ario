@@ -124,8 +124,12 @@ async fn open_download_folder(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<axum::http::StatusCode, AppError> {
-    let (download, payloads) =
-        completed_download_target(&state, id, "open their containing folder")?;
+    let (download, payloads) = desktop_download_target(
+        &state,
+        id,
+        &[DownloadStatus::Active, DownloadStatus::Completed],
+        "Only active or completed downloads can open their containing folder.",
+    )?;
     crate::desktop::open_folder(download.destination_path, download.filename, payloads).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
@@ -134,24 +138,28 @@ async fn open_download_file(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<axum::http::StatusCode, AppError> {
-    let (download, payloads) = completed_download_target(&state, id, "be opened")?;
+    let (download, payloads) = desktop_download_target(
+        &state,
+        id,
+        &[DownloadStatus::Completed],
+        "Only completed downloads can be opened.",
+    )?;
     crate::desktop::open_file(download.destination_path, download.filename, payloads).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
-fn completed_download_target(
+fn desktop_download_target(
     state: &AppState,
     id: i64,
-    action: &str,
+    allowed_statuses: &[DownloadStatus],
+    status_error: &str,
 ) -> Result<(Download, Vec<PathBuf>), AppError> {
     let download = state
         .db
         .get_download(id)?
         .ok_or_else(|| AppError::NotFound(format!("download {id}")))?;
-    if download.status != DownloadStatus::Completed {
-        return Err(AppError::Conflict(format!(
-            "Only completed downloads can {action}."
-        )));
+    if !allowed_statuses.contains(&download.status) {
+        return Err(AppError::Conflict(status_error.into()));
     }
     let payloads = state
         .db
@@ -827,6 +835,79 @@ async fn reorder_queue(
     let _control = state.control.lock().await;
     state.db.reorder_queue(queue_id, &req.ordered_ids)?;
     Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod desktop_action_tests {
+    use super::*;
+    use crate::{aria2::Aria2Client, config::ServerConfig, db::Database};
+
+    #[tokio::test]
+    async fn folder_and_file_actions_have_distinct_status_requirements() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let destination = std::env::temp_dir().join(format!(
+            "ario-desktop-action-{}-{nonce}",
+            std::process::id()
+        ));
+        let mut config = ServerConfig::default();
+        config.settings.default_download_location = destination.to_string_lossy().into_owned();
+        config.settings.category_locations.clear();
+        let state = AppState::new(
+            Database::open(":memory:").unwrap(),
+            Aria2Client::new("http://127.0.0.1:1/jsonrpc", None),
+            config,
+            false,
+        );
+        let item = create_download(
+            &state,
+            AddDownloadInput::Url("https://example.test/file.bin".into()),
+            1,
+            0,
+            FineTune::default(),
+            false,
+        )
+        .await
+        .unwrap();
+        let id = item.download.id;
+
+        // Missing destination avoids launching a real file manager while
+        // distinguishing successful status validation from status rejection.
+        fs::remove_dir(destination).unwrap();
+        for status in [
+            DownloadStatus::Active,
+            DownloadStatus::Completed,
+            DownloadStatus::Pending,
+            DownloadStatus::Paused,
+            DownloadStatus::Error("failed".into()),
+            DownloadStatus::Removed,
+        ] {
+            state.db.update_download_status(id, &status).unwrap();
+            let folder_error = open_download_folder(State(state.clone()), Path(id))
+                .await
+                .unwrap_err();
+            let expected = match status {
+                DownloadStatus::Active | DownloadStatus::Completed => {
+                    "The download folder is missing or inaccessible."
+                }
+                _ => "Only active or completed downloads can open their containing folder.",
+            };
+            assert!(matches!(folder_error, AppError::Conflict(message) if message == expected));
+
+            if status != DownloadStatus::Completed {
+                let file_error = open_download_file(State(state.clone()), Path(id))
+                    .await
+                    .unwrap_err();
+                assert!(matches!(
+                    file_error,
+                    AppError::Conflict(message) if message == "Only completed downloads can be opened."
+                ));
+            }
+            assert_eq!(state.db.get_download(id).unwrap().unwrap().status, status);
+        }
+    }
 }
 
 #[cfg(test)]
