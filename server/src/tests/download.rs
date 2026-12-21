@@ -55,7 +55,7 @@ async fn open_download_folder_checks_status_destination_and_request_origin() {
             .text()
             .await
             .unwrap()
-            .contains("completed downloads")
+            .contains("active or completed downloads")
     );
 
     f.state
@@ -83,6 +83,67 @@ async fn open_download_folder_checks_status_destination_and_request_origin() {
             .unwrap()
             .contains("missing or inaccessible")
     );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn active_download_folder_checks_destination_without_changing_transfer() {
+    use reqwest::{Method, StatusCode};
+
+    let f = Fixture::new().await;
+    let item = f.add(1, 1, true).await.remove(0);
+    let id = item.download.id;
+    let route = format!("/downloads/{id}/open-folder");
+
+    f.transfer(id, "active", 40).await;
+    f.tick().await;
+    let before = f.get(id).await;
+    assert_eq!(before.download.status, DownloadStatus::Active);
+    assert_eq!(before.completed_length, 40);
+    let rpc_calls = f.mock.lock().unwrap().calls.len();
+
+    let web_request = f
+        .http
+        .post(format!("{}{route}", f.base))
+        .header(reqwest::header::ORIGIN, "https://example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(web_request.status(), StatusCode::FORBIDDEN);
+
+    // Active payloads must not be launched in their default application.
+    let file_request = f
+        .response(Method::POST, &format!("/downloads/{id}/open-file"), None)
+        .await;
+    assert_eq!(file_request.status(), StatusCode::CONFLICT);
+    assert!(
+        file_request
+            .text()
+            .await
+            .unwrap()
+            .contains("Only completed downloads can be opened.")
+    );
+
+    // An active folder request must reach destination validation, without
+    // spawning a real desktop file manager in the test environment.
+    let folder = f.root.join("downloads");
+    std::fs::rename(&folder, f.root.join("moved-downloads")).unwrap();
+    let unavailable = f.response(Method::POST, &route, None).await;
+    assert_eq!(unavailable.status(), StatusCode::CONFLICT);
+    assert!(
+        unavailable
+            .text()
+            .await
+            .unwrap()
+            .contains("The download folder is missing or inaccessible.")
+    );
+
+    let after = f.get(id).await;
+    assert_eq!(after.download.status, DownloadStatus::Active);
+    assert_eq!(after.download.aria2_gid, before.download.aria2_gid);
+    assert_eq!(after.completed_length, before.completed_length);
+    assert_eq!(after.download_speed, before.download_speed);
+    assert_eq!(f.mock.lock().unwrap().calls.len(), rpc_calls);
     f.close().await;
 }
 
