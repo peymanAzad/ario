@@ -370,6 +370,7 @@ class Demo:
                     "status_ok", "status_error", "status_warning", "text_muted", "accent"):
             if key in custom:
                 lines.append(f"{key} = {json.dumps(custom[key])}")
+        lines.extend(["", "[onboarding]", "browser_extension_announced = true"])
         lines.extend(["", "[on-app-exit]", 'stop_managed_daemon = "never"', ""])
         path.write_text("\n".join(lines))
 

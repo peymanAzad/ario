@@ -12,6 +12,7 @@ mod modal;
 mod mouse;
 mod msg;
 mod runtime;
+mod startup;
 mod theme;
 mod toast;
 mod tui;
@@ -98,7 +99,31 @@ fn main() -> anyhow::Result<()> {
     }
 
     let run_result = (|| -> anyhow::Result<()> {
+        let offer_startup =
+            managed_target.is_some_and(|target| match startup::sync(&tui_config, target) {
+                Ok(enabled) => !enabled,
+                Err(error) => {
+                    app.toasts.push(
+                        format!("Login startup: {error}"),
+                        toast::ToastLevel::Warning,
+                    );
+                    false
+                }
+            });
+        if !tui_config.onboarding.browser_extension_announced {
+            app.modal = Some(modal::Modal::Welcome(modal::welcome::WelcomeModal {
+                offer_startup,
+            }));
+        }
         tui.draw(&mut app)?;
+        if matches!(app.modal, Some(modal::Modal::Welcome(_)))
+            && let Err(error) = startup::mark_announced()
+        {
+            app.toasts.push(
+                format!("Could not save announcement: {error}"),
+                toast::ToastLevel::Warning,
+            );
+        }
         if let Some(process) = &server_process {
             process.start_supervisor(tui.events.sender());
         }
@@ -107,11 +132,16 @@ fn main() -> anyhow::Result<()> {
 
     let exit_result = tui.exit();
 
-    finish_server_process(
-        server_process.as_ref(),
-        &api_base,
-        tui_config.on_app_exit.stop_managed_daemon,
-    );
+    if managed {
+        finish_server_process(
+            server_process.as_ref(),
+            &api_base,
+            startup::exit_policy(
+                tui_config.on_app_exit.stop_managed_daemon,
+                common::server_config::load().is_ok_and(|c| c.settings.start_daemon_on_login),
+            ),
+        );
+    }
 
     run_result?;
     exit_result

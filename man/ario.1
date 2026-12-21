@@ -19,6 +19,18 @@ downloads succeed or when a queue runs out of work or reaches its scheduled stop
 .PP
 By default, it starts a local daemon and aria2 automatically.
 Downloads and scheduled queues can continue after the interface closes.
+.PP
+The first launch announces the Chrome and Firefox extension.
+Press O for installation instructions. For a local managed daemon,
+press Y to enable desktop sign-in startup or N to decline.
+Change
+.B start_daemon_on_login
+in the [settings] section of
+.B server.toml
+and reopen Ario to update the login entry.
+Linux uses a systemd user service with XDG Autostart as a fallback.
+macOS uses a LaunchAgent and Windows uses the current user's Run key.
+With startup enabled, the default exit policy leaves an idle daemon running.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help

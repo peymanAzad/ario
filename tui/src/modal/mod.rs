@@ -4,6 +4,7 @@ pub mod download_edit;
 pub mod help;
 pub mod queue;
 pub mod torrent_file;
+pub mod welcome;
 pub mod widgets;
 
 use crate::icons::IconSet;
@@ -29,6 +30,7 @@ pub use torrent_file::{MAX_TORRENT_BYTES, TorrentFileModal};
 
 #[derive(Debug)]
 pub enum Modal {
+    Welcome(welcome::WelcomeModal),
     Confirmation(ConfirmationModal),
     Help(HelpModal),
     Queue(QueueModal),
@@ -38,6 +40,7 @@ pub enum Modal {
 }
 
 pub enum ModalOutcome {
+    OpenExtension,
     Continue,
     Close,
     Emit(Action),
@@ -75,6 +78,7 @@ impl Modal {
         ctx: &Ctx<'_>,
     ) -> ModalOutcome {
         match self {
+            Self::Welcome(m) => m.handle_intent(intent, ctx),
             Self::Confirmation(m) => m.handle_intent(intent, ctx),
             Self::Help(m) => m.handle_intent(intent, ctx),
             Self::Queue(m) => m.handle_intent(intent, ctx),
@@ -86,6 +90,7 @@ impl Modal {
 
     pub fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx<'_>) -> ModalOutcome {
         match self {
+            Modal::Welcome(m) => m.handle_key(key, ctx),
             Modal::Confirmation(m) => m.handle_key(key, ctx),
             Modal::Help(m) => m.handle_key(key, ctx),
             Modal::Queue(m) => m.handle_key(key, ctx),
@@ -100,12 +105,16 @@ impl Modal {
             Modal::Help(m) => m.handle_paste(text),
             Modal::Queue(m) => m.handle_paste(text),
             Modal::TorrentFile(m) => m.handle_paste(text),
-            Modal::Confirmation(_) | Modal::ClipboardImport(_) | Modal::DownloadEdit(_) => {}
+            Modal::Welcome(_)
+            | Modal::Confirmation(_)
+            | Modal::ClipboardImport(_)
+            | Modal::DownloadEdit(_) => {}
         }
     }
 
     pub fn render(&mut self, f: &mut Frame, area: Rect, ctx: &Ctx<'_>) {
         match self {
+            Modal::Welcome(m) => m.render(f, area, ctx),
             Modal::Confirmation(m) => m.render(f, area, ctx),
             Modal::Help(m) => m.render(f, area, ctx),
             Modal::Queue(m) => m.render(f, area, ctx),
@@ -117,6 +126,7 @@ impl Modal {
 
     pub fn hints(&self) -> Vec<(&'static str, &'static str)> {
         match self {
+            Modal::Welcome(m) => m.hints(),
             Modal::Confirmation(m) => m.hints(),
             Modal::Help(m) => m.hints(),
             Modal::Queue(m) => m.hints(),

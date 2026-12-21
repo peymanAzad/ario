@@ -55,3 +55,35 @@ fn informational_flags_exit_before_startup() {
 
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn login_launch_with_disabled_or_missing_setting_has_no_side_effects() {
+    let root = std::env::temp_dir().join(format!("ario-login-cli-{:x}", rand::random::<u64>()));
+    std::fs::create_dir(&root).unwrap();
+    let dir = if cfg!(target_os = "macos") {
+        root.join("Library/Application Support/ario")
+    } else {
+        root.join("ario")
+    };
+    let launch = || {
+        let result = Command::new(env!("CARGO_BIN_EXE_ario_daemon"))
+            .arg("--on-login")
+            .env("HOME", &root)
+            .env("XDG_CONFIG_HOME", &root)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    launch();
+    assert!(!dir.exists());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("server.toml"),
+        toml::to_string(&common::server_config::ServerConfig::default()).unwrap(),
+    )
+    .unwrap();
+    launch();
+    assert_eq!(dir.read_dir().unwrap().count(), 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}

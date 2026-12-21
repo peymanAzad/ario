@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -24,7 +25,7 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.base = Path(self.temporary.name)
+        self.base = Path(self.temporary.name).resolve()
         self.manifest = demo.load_manifest()
 
     def make_demo(self):
@@ -103,7 +104,7 @@ class DemoTests(unittest.TestCase):
 
     def test_config_uses_current_ario_defaults_and_isolated_paths(self):
         instance = self.make_demo()
-        args = type("Args", (), {"daemon": "/bin/true", "ario": "/bin/true", "aria2": "/bin/true"})()
+        args = type("Args", (), {"daemon": sys.executable, "ario": sys.executable, "aria2": sys.executable})()
         with patch.object(demo, "free_port", side_effect=[49170, 49171]):
             instance.init_config(args)
         config = tomllib.loads((instance.config / "server.toml").read_text())
@@ -120,6 +121,7 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(dict(demo.os.environ), env_before)
         tui = tomllib.loads((instance.config / "tui.toml").read_text())
         self.assertFalse(tui["auto_start_server"])
+        self.assertTrue(tui["onboarding"]["browser_extension_announced"])
 
     def test_pid_reuse_is_not_treated_as_our_daemon(self):
         instance = self.make_demo()
@@ -131,7 +133,7 @@ class DemoTests(unittest.TestCase):
 
     def test_visual_settings_sync_without_copying_normal_endpoint_or_modifying_source(self):
         instance = self.make_demo()
-        args = type("Args", (), {"daemon": "/bin/true", "ario": "/bin/true", "aria2": "/bin/true"})()
+        args = type("Args", (), {"daemon": sys.executable, "ario": sys.executable, "aria2": sys.executable})()
         with patch.object(demo, "free_port", side_effect=[49170, 49171]):
             instance.init_config(args)
         source = self.base / "normal-tui.toml"

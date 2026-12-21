@@ -1,4 +1,4 @@
-use common::settings::Settings;
+use crate::settings::Settings;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -32,17 +32,18 @@ pub fn config_dir() -> anyhow::Result<PathBuf> {
     Ok(dirs.config_dir().to_path_buf())
 }
 
-fn config_file_path() -> anyhow::Result<PathBuf> {
+pub fn config_file_path() -> anyhow::Result<PathBuf> {
     Ok(config_dir()?.join("server.toml"))
 }
 
-pub fn load_or_create() -> anyhow::Result<ServerConfig> {
-    let path = config_file_path()?;
+pub fn load() -> anyhow::Result<ServerConfig> {
+    let text = std::fs::read_to_string(config_file_path()?)?;
+    Ok(toml::from_str(&text)?)
+}
 
-    if path.exists() {
-        let text = std::fs::read_to_string(&path)?;
-        let config: ServerConfig = toml::from_str(&text)?;
-        Ok(config)
+pub fn load_or_create() -> anyhow::Result<ServerConfig> {
+    if config_file_path()?.try_exists()? {
+        load()
     } else {
         let config = ServerConfig::default();
         save(&config)?;

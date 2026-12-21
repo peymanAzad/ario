@@ -580,6 +580,7 @@ pub(crate) fn finish_modal_outcome(
     outcome: ModalOutcome,
 ) -> Option<Msg> {
     match outcome {
+        ModalOutcome::OpenExtension => Some(Msg::Action(Action::OpenExtension)),
         ModalOutcome::Continue => None,
         ModalOutcome::Close => Some(Msg::Action(Action::CloseModal)),
         ModalOutcome::Notify { message, level } => Some(Msg::Toast { message, level }),
