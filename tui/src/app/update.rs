@@ -28,6 +28,8 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
 
 fn update_action(app: &mut App, action: Action) -> Vec<Effect> {
     match action {
+        Action::OpenExtension => vec![Effect::OpenPath(crate::modal::welcome::URL.into())],
+        Action::EnableLogin => vec![Effect::EnableLogin],
         Action::Quit => {
             app.quit();
             vec![]

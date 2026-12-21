@@ -28,6 +28,10 @@ Listen on the specified port, from 1 to 65535. Default: 47812.
 .TP
 .B \-\-tui-managed
 Allow the TUI to manage daemon shutdown.
+.TP
+.B \-\-on-login
+Used by desktop login entries. Exit before starting aria2 or opening the
+database unless [settings] start_daemon_on_login is true in server.toml.
 .SH FILES
 Settings are stored in
 .I $XDG_CONFIG_HOME/ario/server.toml

@@ -152,6 +152,8 @@ impl Aria2Process {
         }
 
         let mut command = Command::new(&self.config.binary_path);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
         if let Some(proxy_url) = &self.config.proxy_url {
             // Clear per-protocol overrides so aria2 falls back to the configured proxy.
             command.env("all_proxy", proxy_url.as_str()).args([

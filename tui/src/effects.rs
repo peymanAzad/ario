@@ -22,6 +22,7 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    EnableLogin,
     Api(ApiRequest),
     OpenPath(PathBuf),
 }
@@ -69,6 +70,20 @@ pub enum ApiRequest {
 
 pub fn run(effect: Effect, api_base: &str, tx: Sender<Event>) {
     match effect {
+        Effect::EnableLogin => {
+            // Commit before handling another key, including an immediate quit.
+            let (message, level) = match crate::startup::enable() {
+                Ok(method) => (
+                    format!("Startup enabled via {method}"),
+                    crate::toast::ToastLevel::Success,
+                ),
+                Err(e) => (
+                    format!("Could not enable startup: {e}"),
+                    crate::toast::ToastLevel::Error,
+                ),
+            };
+            let _ = tx.send(Event::Msg(Msg::Toast { message, level }));
+        }
         Effect::Api(request) => {
             let base = api_base.to_owned();
             thread::spawn(move || {

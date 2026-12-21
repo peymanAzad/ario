@@ -20,6 +20,7 @@ pub struct Settings {
     pub category_extensions: CategoryExtensions,
     #[serde(default)]
     pub proxy: ProxySettings,
+    #[serde(default)]
     pub start_daemon_on_login: bool,
     pub stop_daemon_on_close: bool,
 }

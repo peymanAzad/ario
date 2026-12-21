@@ -1145,3 +1145,65 @@ fn queue_event_commands_and_read_only_results_are_visible_on_small_terminals() {
         draw(&mut app, width, height);
     }
 }
+
+#[test]
+fn welcome_github_keeps_modal_open_and_only_confirmation_enables_login() {
+    use crate::modal::welcome::{URL, WelcomeModal};
+    let mut app = app();
+    app.modal = Some(Modal::Welcome(WelcomeModal {
+        offer_startup: true,
+    }));
+    let text = draw(&mut app, 80, 24);
+    for expected in [
+        URL,
+        "Chrome and Firefox",
+        "server.toml",
+        "start_daemon_on_login",
+        "[Y] Enable startup",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert_eq!(
+        click(&mut app, ModalIntent::Command(Command::OpenExtension)),
+        vec![Effect::OpenPath(URL.into())]
+    );
+    assert!(app.has_open_modal());
+    assert_eq!(
+        click(&mut app, ModalIntent::Command(Command::Confirm)),
+        vec![Effect::EnableLogin]
+    );
+    assert!(!app.has_open_modal());
+    for code in [
+        KeyCode::Esc,
+        KeyCode::Char('n'),
+        KeyCode::Enter,
+        KeyCode::Char('y'),
+    ] {
+        app.modal = Some(Modal::Welcome(WelcomeModal {
+            offer_startup: true,
+        }));
+        draw(&mut app, 32, 12);
+        let msg =
+            crate::keymap::route_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE)).unwrap();
+        let effects = update::update(&mut app, msg);
+        assert_eq!(
+            effects,
+            if code == KeyCode::Char('y') {
+                vec![Effect::EnableLogin]
+            } else {
+                vec![]
+            }
+        );
+        assert!(!app.has_open_modal());
+    }
+    app.modal = Some(Modal::Welcome(WelcomeModal {
+        offer_startup: false,
+    }));
+    assert!(
+        crate::keymap::route_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)
+        )
+        .is_none()
+    );
+}

@@ -1,7 +1,7 @@
 //! TUI-only configuration: server URL and theme selection.
 //! Shares the same "ario" config directory as `server.toml`
 
-use directories::ProjectDirs;
+pub use common::server_config::config_dir;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -26,6 +26,14 @@ pub struct TuiConfig {
     pub custom_theme: CustomTheme,
     #[serde(default, rename = "on-app-exit")]
     pub on_app_exit: OnAppExit,
+    #[serde(default)]
+    pub onboarding: Onboarding,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Onboarding {
+    #[serde(default)]
+    pub browser_extension_announced: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -105,6 +113,7 @@ impl Default for TuiConfig {
             glyph_mode: None,
             custom_theme: CustomTheme::default(),
             on_app_exit: OnAppExit::default(),
+            onboarding: Onboarding::default(),
         }
     }
 }
@@ -156,13 +165,7 @@ fn locale_glyph_mode(
     }
 }
 
-pub fn config_dir() -> anyhow::Result<PathBuf> {
-    let dirs = ProjectDirs::from("", "", "ario")
-        .ok_or_else(|| anyhow::anyhow!("could not determine home directory"))?;
-    Ok(dirs.config_dir().to_path_buf())
-}
-
-fn config_file_path() -> anyhow::Result<PathBuf> {
+pub fn config_file_path() -> anyhow::Result<PathBuf> {
     Ok(config_dir()?.join("tui.toml"))
 }
 

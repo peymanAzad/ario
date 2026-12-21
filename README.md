@@ -20,6 +20,7 @@ Ario combines aria2 with a managed daemon, scheduled queues, and batch clipboard
 
 ## ✨ Features
 
+- 🌍 **[Browser extension](https://github.com/peymanAzad/ario-extension)** — Send links to Ario and track downloads from Chrome or Firefox. Enable startup at sign-in to use the extension without opening a terminal.
 - 🌙 **No extra window babysitting your downloads** — Close the TUI and get on with your work. The separate daemon keeps your downloads and scheduled queues running in the background.
 - 🗓️ **Download on your schedule** — Set one-time, daily, or weekly download windows, including overnight schedules with automatic start and stop times.
 - 🧲 **HTTP downloads and BitTorrent** — Manage HTTP/HTTPS downloads, magnet links, and `.torrent` files in one interface.
@@ -176,6 +177,35 @@ To add a local `.torrent` file, press `a` from the main screen, enter its path, 
 
 Press `?` from the main screen to view keyboard shortcuts.
 
+### Browser extension and desktop sign-in
+
+On the first launch after installing or upgrading to 0.3.0, press **O** to open
+the [extension setup guide](https://github.com/peymanAzad/ario-extension).
+Opening the link leaves the prompt open. The extension connects to the local
+daemon at `http://127.0.0.1:47812` by default. If you use a custom port, set
+the same address in the extension.
+
+For a TUI-managed local daemon, press **Y** to start Ario at desktop sign-in.
+Press **N** or **Esc** to keep the default behavior. The announcement appears
+once per TUI configuration. Remote and externally managed connections skip
+startup registration.
+
+To change your choice later, set `start_daemon_on_login` under `[settings]` in
+`server.toml` to `true` or `false` and reopen `ario`. Ario updates the current
+user's login entry without interrupting running downloads. Login entries also
+check this setting before starting the daemon. If the desktop cannot find
+`aria2c`, set `[aria2].binary_path` to its absolute path.
+
+| Desktop | Login entry |
+| --- | --- |
+| Linux | `ario-daemon.service` in the systemd user session, with `autostart/ario-daemon.desktop` as the XDG fallback |
+| macOS | `~/Library/LaunchAgents/com.github.peymanAzad.ario.plist` |
+| Windows | `ArioDaemon` in the current user's Run registry key |
+
+With login startup enabled, the TUI leaves the daemon running even when idle.
+An explicit `stop_managed_daemon = "always"` still stops a TUI-managed process.
+Daemons started at sign-in or by hand stay independent of the TUI.
+
 ## 🔧 Configuration
 
 Ario creates `server.toml` and `tui.toml` automatically on first launch. Both files live in your configuration directory:
@@ -194,9 +224,10 @@ The blocks below contain the default settings. Optional values are shown as comm
 [settings]
 default_download_location = "~/Downloads"
 
-# Reserved settings; currently have no effect.
-# Configure exit behavior in tui.toml under [on-app-exit].
+# Start the daemon at desktop sign-in. Reopen ario after changing this.
 start_daemon_on_login = false
+
+# Reserved. Configure exit behavior in tui.toml under [on-app-exit].
 stop_daemon_on_close = false
 
 [settings.category_locations]
@@ -280,6 +311,10 @@ theme = "default"
 # The --glyphs command-line option overrides this setting.
 # glyph_mode = "unicode"
 
+[onboarding]
+# Ario sets this to true after showing the browser extension announcement.
+browser_extension_announced = false
+
 [on-app-exit]
 # Applies to the TUI-managed daemon; manually started daemons stay running.
 # "when_idle": stop only when no downloads are active and no schedules are enabled.
@@ -302,7 +337,7 @@ stop_managed_daemon = "when_idle"
 # accent = "#cba6f7"
 ```
 
-Restart the TUI after changing `tui.toml`. Changes to `server.toml` require restarting the daemon; reopening the TUI alone may reconnect to the existing daemon.
+Restart the TUI after changing `tui.toml`. Except for login startup, changes to `server.toml` require restarting the daemon. Reopening the TUI alone may reconnect to the existing daemon.
 
 ### Queue event commands
 

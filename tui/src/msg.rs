@@ -39,6 +39,8 @@ pub enum Msg {
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum Action {
+    EnableLogin,
+    OpenExtension,
     Quit,
     FocusNext,
     FocusPrev,

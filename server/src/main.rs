@@ -5,7 +5,7 @@ use crate::{
     state::AppState,
 };
 use axum::Router;
-use common::cli::Command;
+use common::{cli::Command, server_config as config};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -14,7 +14,6 @@ mod aria2_process;
 mod browser_access;
 mod browser_handoff;
 mod browser_transfer;
-mod config;
 mod db;
 mod desktop;
 mod error;
@@ -34,6 +33,7 @@ Usage: ario_daemon [OPTIONS]
 Options:
       --host <ADDRESS>  Loopback address to listen on [default: 127.0.0.1]
       --port <PORT>     Port to listen on [default: 47812]
+      --on-login        Start only if enabled in server.toml
       --tui-managed     Allow the TUI to manage daemon shutdown
   -h, --help            Print help
   -v, --version         Print version";
@@ -45,7 +45,23 @@ async fn main() -> anyhow::Result<()> {
     else {
         return Ok(());
     };
-    let server_config = config::load_or_create()?;
+    #[cfg(windows)]
+    if launch.on_login {
+        // A Run entry starts a console program with a new console by default.
+        unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    }
+    let server_config = if launch.on_login {
+        if !config::config_file_path()?.try_exists()? {
+            return Ok(());
+        }
+        let config = config::load()?;
+        if !config.settings.start_daemon_on_login {
+            return Ok(());
+        }
+        config
+    } else {
+        config::load_or_create()?
+    };
 
     let data_dir = config::config_dir()?;
     protect_data_directory(&data_dir)?;
@@ -201,6 +217,7 @@ struct LaunchOptions {
     host: IpAddr,
     port: u16,
     tui_managed: bool,
+    on_login: bool,
 }
 
 impl Default for LaunchOptions {
@@ -209,6 +226,7 @@ impl Default for LaunchOptions {
             host: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 47812,
             tui_managed: false,
+            on_login: false,
         }
     }
 }
@@ -248,6 +266,7 @@ impl LaunchOptions {
                         anyhow::bail!("--port must be greater than zero");
                     }
                 }
+                "--on-login" => options.on_login = true,
                 "--tui-managed" => options.tui_managed = true,
                 _ => anyhow::bail!("unknown argument: {arg}"),
             }
@@ -273,6 +292,16 @@ mod launch_tests {
         assert_eq!(options.host, "::1".parse::<IpAddr>().unwrap());
         assert_eq!(options.port, 49123);
         assert!(options.tui_managed);
+    }
+
+    #[test]
+    fn login_daemon_is_independent_of_the_tui() {
+        let Command::Run(options) = LaunchOptions::parse(["--on-login".into()]).unwrap() else {
+            panic!("expected login options");
+        };
+        assert!(options.on_login);
+        assert!(!options.tui_managed);
+        assert!(!LaunchOptions::default().on_login);
     }
 
     #[test]

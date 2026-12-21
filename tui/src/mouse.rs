@@ -35,6 +35,7 @@ pub enum ScrollTarget {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    OpenExtension,
     Save,
     Start,
     Later,
@@ -410,6 +411,7 @@ pub fn modal_hint(key: &str, modal: &Modal) -> Option<ModalIntent> {
         _ => false,
     };
     Some(match key {
+        "o" if matches!(modal, Modal::Welcome(_)) => ModalIntent::Command(Command::OpenExtension),
         "s" => ModalIntent::Command(match modal {
             Modal::ClipboardImport(_) | Modal::TorrentFile(_) => Command::Start,
             _ => Command::Save,
