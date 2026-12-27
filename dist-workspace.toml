@@ -22,7 +22,7 @@ post-announce-jobs = ["./release-winget"]
 publish-prereleases = false
 pr-run-mode = "upload"
 cache-builds = false
-global-artifacts-jobs = ["./release-linux-packages"]
+global-artifacts-jobs = ["./release-linux-packages", "./release-winget-test"]
 github-build-setup = "../release-build-setup.yml"
 
 [dist.github-custom-job-permissions.release-homebrew]

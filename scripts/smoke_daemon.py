@@ -19,12 +19,16 @@ def free_port():
         return listener.getsockname()[1]
 
 
-def main():
-    binary = str(Path(sys.argv[1]).resolve())
+def check_daemon(binary):
+    binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix="ario-package-smoke-") as tmp:
         root = Path(tmp)
-        config = root / "ario"
-        config.mkdir()
+        # Windows uses the roaming known folder and ignores XDG_CONFIG_HOME.
+        # Only run this on a clean Windows runner, never overwrite a user config.
+        config = (
+            Path(os.environ["APPDATA"]) / "ario" / "config" if os.name == "nt" else root / "ario"
+        )
+        config.mkdir(parents=True, exist_ok=False)
         port, rpc_port = free_port(), free_port()
         while rpc_port == port:
             rpc_port = free_port()
@@ -44,7 +48,7 @@ download_dir = {json.dumps(tmp)}
             encoding="utf-8",
         )
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with (root / "daemon.log").open("w+") as log:
+        with (root / "daemon.log").open("w+", encoding="utf-8", errors="replace") as log:
             process = subprocess.Popen(
                 [binary, "--host", "127.0.0.1", "--port", str(port), "--tui-managed"],
                 env={**os.environ, "XDG_CONFIG_HOME": tmp},
@@ -87,4 +91,4 @@ download_dir = {json.dumps(tmp)}
 
 
 if __name__ == "__main__":
-    main()
+    check_daemon(sys.argv[1])

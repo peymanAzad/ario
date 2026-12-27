@@ -64,6 +64,30 @@ The built-in `GITHUB_TOKEN` creates releases in Ario. It cannot write to the
 separate tap repository; that is why the additional secret is needed.
 No token belongs in a source file, workflow literal, or chat message.
 
+## WinGet testing
+
+For stable versions, the Release workflow runs a Windows 2025 job on pull
+requests and tags before GitHub publication. It downloads the Windows build
+artifact, generates the three schema 1.28.0 manifests and runs `winget validate`
+on the release bundle. This check runs even when WinGet submission is disabled.
+
+The public download URL does not exist until publication. The job serves the
+same ZIP on loopback and changes only `InstallerUrl` in a temporary manifest
+copy. WinGet still verifies the original SHA-256. The job removes the runner's
+Chocolatey copy of aria2 so WinGet has to resolve the dependency. It checks
+both command versions, starts the installed daemon, checks aria2 through
+`/health`, requests shutdown and verifies uninstallation. Only the original
+manifests with the GitHub URL are uploaded. A failed check blocks publication.
+
+Run the generator and loopback tests locally with:
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_winget*.py'
+```
+
+The full installation test is restricted to disposable GitHub-hosted Windows
+runners. For manual testing on a Windows machine, follow the steps below.
+
 ## One-time WinGet setup
 
 Each stable release includes `ario-winget-manifests.tar.gz`, prepared from the
@@ -175,7 +199,8 @@ example; substitute the version being released throughout.
 
   The tag version must match `Cargo.toml` and the `ario` entry in `Cargo.lock`.
   Pushing this tag starts publication. The workflow creates the GitHub release
-  after builds and Linux packaging succeed; leave release creation to it.
+  after builds and applicable package checks succeed. Leave release creation
+  to the workflow.
 - [ ] **Wait for the entire Release workflow.** Confirm GitHub publication,
   Homebrew publishing, and the WinGet submission job if enabled. Review the
   published assets and checksums for all supported platforms. Add your

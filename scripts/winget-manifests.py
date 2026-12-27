@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the first WinGet submission from the actual release ZIP and dist plan."""
+"""Generate WinGet manifests from the actual release ZIP and dist plan."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+
+SCHEMA_VERSION = "1.28.0"
 
 
 def main():
@@ -21,7 +23,7 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+", args.package_id):
         parser.error("package-id must contain dot-separated publisher and package names")
 
-    plan = json.loads(args.plan.read_text())
+    plan = json.loads(args.plan.read_text(encoding="utf-8"))
     if plan["announcement_is_prerelease"]:
         parser.error("WinGet manifests are only generated for stable releases")
     release = next(item for item in plan["releases"] if item["app_name"] == "ario")
@@ -43,7 +45,7 @@ def main():
 
     quote = json.dumps
     header = f"PackageIdentifier: {args.package_id}\nPackageVersion: {quote(version)}\n"
-    installer = header + """InstallerType: zip
+    installer = """InstallerType: zip
 NestedInstallerType: portable
 UpgradeBehavior: uninstallPrevious
 Commands:
@@ -57,10 +59,11 @@ Installers:
     NestedInstallerFiles:
 """
     for path, alias in zip(paths, ("ario", "ario_daemon")):
-        installer += f"      - RelativeFilePath: {quote(path)}\n        PortableCommandAlias: {alias}\n"
+        installer += (
+            f"      - RelativeFilePath: {quote(path)}\n        PortableCommandAlias: {alias}\n"
+        )
     installer += f"    InstallerUrl: {quote(url)}\n    InstallerSha256: {digest}\n"
-    installer += "ManifestType: installer\nManifestVersion: 1.9.0\n"
-    locale = header + """PackageLocale: en-US
+    locale = """PackageLocale: en-US
 Publisher: peymanAzad
 PublisherUrl: https://github.com/peymanAzad
 PublisherSupportUrl: https://github.com/peymanAzad/ario/issues
@@ -74,19 +77,27 @@ Tags:
   - download
   - terminal
   - bittorrent
-ManifestType: defaultLocale
-ManifestVersion: 1.9.0
 """
-    version_manifest = header + "DefaultLocale: en-US\nManifestType: version\nManifestVersion: 1.9.0\n"
+    manifests = (
+        (".installer", "installer", installer),
+        (".locale.en-US", "defaultLocale", locale),
+        ("", "version", "DefaultLocale: en-US\n"),
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         directory = root / "manifests" / args.package_id[0].lower()
         directory = directory.joinpath(*args.package_id.split("."), version)
         directory.mkdir(parents=True)
-        for suffix, content in (("installer", installer), ("locale.en-US", locale), ("", version_manifest)):
-            filename = args.package_id + (f".{suffix}" if suffix else "") + ".yaml"
-            (directory / filename).write_text(content, encoding="utf-8")
+        for suffix, kind, body in manifests:
+            # WinGet parses the type in the schema URL case-sensitively too.
+            schema = f"https://aka.ms/winget-manifest.{kind}.{SCHEMA_VERSION}.schema.json"
+            content = (
+                f"# yaml-language-server: $schema={schema}\n\n"
+                f"{header}{body}ManifestType: {kind}\nManifestVersion: {SCHEMA_VERSION}\n"
+            )
+            filename = f"{args.package_id}{suffix}.yaml"
+            (directory / filename).write_bytes(content.encode("utf-8"))
         with tarfile.open(args.output, "w:gz") as archive:
             archive.add(root / "manifests", arcname="manifests")
     print(args.output)
