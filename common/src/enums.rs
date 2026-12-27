@@ -120,46 +120,6 @@ impl FileCategory {
     }
 }
 
-#[cfg(test)]
-mod file_category_tests {
-    use super::FileCategory;
-
-    #[test]
-    fn common_extensions_are_inferred_from_the_defaults() {
-        let extensions = FileCategory::default_extensions();
-
-        for (filename, expected) in [
-            ("movie.MKV", FileCategory::Video),
-            ("recording.m2ts", FileCategory::Video),
-            ("album.aiff", FileCategory::Music),
-            ("spreadsheet.xlsx", FileCategory::Document),
-            ("slides.pptx", FileCategory::Document),
-            ("backup.tgz", FileCategory::Archive),
-            ("package.AppImage", FileCategory::Program),
-        ] {
-            assert_eq!(
-                FileCategory::infer_from_filename(filename, &extensions),
-                expected,
-                "unexpected category for {filename}"
-            );
-        }
-    }
-
-    #[test]
-    fn unknown_or_missing_extensions_remain_other() {
-        let extensions = FileCategory::default_extensions();
-
-        assert_eq!(
-            FileCategory::infer_from_filename("README", &extensions),
-            FileCategory::Other
-        );
-        assert_eq!(
-            FileCategory::infer_from_filename("image.png", &extensions),
-            FileCategory::Other
-        );
-    }
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum SourceType {
     Http,
@@ -204,4 +164,44 @@ pub enum Recurrence {
         start_time: NaiveTime,
         end_time: NaiveTime,
     },
+}
+
+#[cfg(test)]
+mod file_category_tests {
+    use super::FileCategory;
+
+    #[test]
+    fn common_extensions_are_inferred_from_the_defaults() {
+        let extensions = FileCategory::default_extensions();
+
+        for (filename, expected) in [
+            ("movie.MKV", FileCategory::Video),
+            ("recording.m2ts", FileCategory::Video),
+            ("album.aiff", FileCategory::Music),
+            ("spreadsheet.xlsx", FileCategory::Document),
+            ("slides.pptx", FileCategory::Document),
+            ("backup.tgz", FileCategory::Archive),
+            ("package.AppImage", FileCategory::Program),
+        ] {
+            assert_eq!(
+                FileCategory::infer_from_filename(filename, &extensions),
+                expected,
+                "unexpected category for {filename}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_or_missing_extensions_remain_other() {
+        let extensions = FileCategory::default_extensions();
+
+        assert_eq!(
+            FileCategory::infer_from_filename("README", &extensions),
+            FileCategory::Other
+        );
+        assert_eq!(
+            FileCategory::infer_from_filename("image.png", &extensions),
+            FileCategory::Other
+        );
+    }
 }

@@ -1,0 +1,63 @@
+name: Test WinGet package
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    if: ${{ !fromJson(inputs.plan).announcement_is_prerelease }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PACKAGE_ID: ${{ vars.WINGET_PACKAGE_ID || 'peymanAzad.Ario' }}
+      ARIO_VERSION: ${{ fromJson(inputs.plan).releases[0].app_version }}
+      ARCHIVE: target/distrib/ario-x86_64-pc-windows-msvc.zip
+      MANIFESTS: target/ario-winget-manifests.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: artifacts-build-local-x86_64-pc-windows-msvc
+          path: target/distrib
+      - name: Generate release manifests
+        env:
+          PLAN: ${{ inputs.plan }}
+        shell: pwsh
+        run: |
+          $plan = Join-Path $env:RUNNER_TEMP 'plan.json'
+          Set-Content -Path $plan -Value $env:PLAN -Encoding utf8NoBOM
+          python scripts/winget-manifests.py --plan $plan --archive $env:ARCHIVE --package-id $env:PACKAGE_ID --output $env:MANIFESTS
+      - name: Ensure WinGet supports the manifest schema
+        shell: pwsh
+        run: |
+          $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or [version]((winget --version).TrimStart('v')) -lt [version]'1.28.0') {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
+            Repair-WinGetPackageManager -Latest -Force
+          }
+          "$env:LOCALAPPDATA\Microsoft\WindowsApps" >> $env:GITHUB_PATH
+          winget --version
+      - name: Remove the runner's Chocolatey copy of aria2
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:ChocolateyInstall\lib\aria2") {
+            choco uninstall aria2 --yes --no-progress
+          }
+      - name: Validate, install, exercise and uninstall the package
+        shell: pwsh
+        run: |
+          python scripts/smoke_winget.py --archive $env:ARCHIVE --manifests $env:MANIFESTS --version $env:ARIO_VERSION --package-id $env:PACKAGE_ID
+      - uses: actions/upload-artifact@v7
+        with:
+          name: artifacts-winget
+          path: target/ario-winget-manifests.tar.gz
+          if-no-files-found: error
